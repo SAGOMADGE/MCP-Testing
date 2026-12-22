@@ -87,6 +87,49 @@ it("reads catalog, details, related products and empty cart", async () => {
   expect((await call("get-product-details", { productId: 1 })).structuredContent).toMatchObject({ product: { id: 1 }, relatedProducts: [{ id: 2 }] });
   expect((await call("get-cart")).structuredContent).toEqual({ items: [] });
 });
+it("registers a separate details view and retains the textual backend image result", async () => {
+  const { tools } = await client.listTools();
+  const meta = (name: string) => tools.find(t => t.name === name)?._meta as { ui?: { resourceUri?: string } };
+  const uri = meta("get-product-details").ui?.resourceUri;
+  expect(uri).toContain("/product-details.html");
+  expect(uri).not.toBe(meta("get-products").ui?.resourceUri);
+  const result = await call("get-product-details", { productId: 1 });
+  expect(result.structuredContent).toMatchObject({ product: { id: 1, image: db.products[0].image } });
+  expect(result.content).toEqual(expect.arrayContaining([expect.objectContaining({ type: "text", text: expect.stringContaining(db.products[0].image) })]));
+});
+it("advertises exactly three unique view resources, image CSP and no write-tool views", async () => {
+  const { tools } = await client.listTools();
+  const uris: string[] = [];
+  for (const [name, component] of [["get-products", "products"], ["get-product-details", "product-details"], ["get-cart", "cart"]]) {
+    const tool = tools.find(t => t.name === name)!;
+    const uri = (tool._meta as { ui?: { resourceUri?: string } })?.ui?.resourceUri;
+    expect(uri).toContain(`/${component}.html`);
+    uris.push(uri!);
+    const resource = await client.readResource({ uri: uri! });
+    expect(resource.contents[0]).toMatchObject({ mimeType: "text/html;profile=mcp-app", _meta: { ui: { csp: { resourceDomains: expect.arrayContaining(["https://fakestoreapi.com"]) } } } });
+  }
+  expect(new Set(uris).size).toBe(3);
+  const resources = await client.listResources();
+  expect(resources.resources.filter(r => r.uri.startsWith("ui://"))).toHaveLength(3);
+  for (const name of ["add-to-cart", "update-cart-item", "remove-from-cart"]) {
+    const meta = tools.find(t => t.name === name)!._meta as { ui?: { resourceUri?: string }; [key: string]: unknown };
+    expect(meta?.ui?.resourceUri).toBeUndefined();
+    expect(meta?.["ui/resourceUri"]).toBeUndefined();
+    expect(meta?.["openai/outputTemplate"]).toBeUndefined();
+  }
+});
+it("retains text results for all tools on a client without UI capability", async () => {
+  for (const [name, args] of [
+    ["get-products", {}], ["get-product-details", { productId: 1 }],
+    ["add-to-cart", { productId: 1, quantity: 2 }], ["get-cart", {}],
+    ["update-cart-item", { productId: 1, quantity: 1 }], ["remove-from-cart", { productId: 1 }],
+  ] as const) {
+    const result = await call(name, args);
+    expect(result.isError).not.toBe(true);
+    expect(result.content).toEqual(expect.arrayContaining([expect.objectContaining({ type: "text", text: expect.stringMatching(/\S/) })]));
+    expect(result.structuredContent).toBeDefined();
+  }
+});
 it("adds, increments, replaces and removes quantities in the isolated cart", async () => {
   expect((await call("add-to-cart", { productId: 1, quantity: 2 })).structuredContent).toMatchObject({ quantity: 2, saved: true });
   expect((await call("add-to-cart", { productId: 1, quantity: 3 })).structuredContent).toMatchObject({ quantity: 5 });

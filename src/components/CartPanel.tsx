@@ -1,14 +1,13 @@
-import { useState } from "react";
 import type { ToolOutput } from "skybridge/server";
 import type { AppType } from "@/server.js";
+import ProductImage from "./ProductImage.js";
 
 type CartItem = ToolOutput<AppType, "get-cart">["items"][number];
 
 type Props = {
   items: CartItem[] | undefined;
   isLoading: boolean;
-  isUpdating: boolean;
-  isRemoving: boolean;
+  error?: string;
   onRefresh: () => void;
   onQuantityChange: (productId: number, newQuantity: number) => void;
   onRemoveFromCart: (productId: number) => void;
@@ -17,14 +16,11 @@ type Props = {
 export default function CartPanel({
   items,
   isLoading,
-  isUpdating,
-  isRemoving,
+  error,
   onRefresh,
   onQuantityChange,
   onRemoveFromCart,
 }: Props) {
-  const [failedImages, setFailedImages] = useState<Record<number, string>>({});
-
   return (
     <section className="shop-panel shop-cart">
       <div className="shop-cart-header">
@@ -32,20 +28,21 @@ export default function CartPanel({
         <button
           className="shop-button"
           type="button"
-          disabled={isLoading || isUpdating || isRemoving}
+          disabled={isLoading}
           onClick={onRefresh}
         >
           Обновить корзину
         </button>
       </div>
 
+      {error && <p className="shop-empty" role="alert">{error}</p>}
       {isLoading ? (
         <p className="shop-empty" role="status">
           Загрузка корзины...
         </p>
       ) : !items ? (
         <div className="shop-empty shop-cart-header" role="alert">
-          <p>Не удалось загрузить корзину.</p>
+          {!error && <p>Не удалось загрузить корзину.</p>}
           <button className="shop-button" type="button" onClick={onRefresh}>
             Повторить запрос
           </button>
@@ -58,23 +55,7 @@ export default function CartPanel({
         items?.map((item) => (
           <div className="shop-cart-item" key={item.product_id}>
             <div className="shop-cart-image">
-              {item.products.image &&
-              failedImages[item.product_id] !== item.products.image ? (
-                <img
-                  src={item.products.image}
-                  alt={item.products.title}
-                  width={72}
-                  height={72}
-                  onError={() =>
-                    setFailedImages((current) => ({
-                      ...current,
-                      [item.product_id]: item.products.image,
-                    }))
-                  }
-                />
-              ) : (
-                <span className="shop-cart-image-placeholder">Нет фото</span>
-              )}
+              <ProductImage src={item.products.image} alt={item.products.title} width={72} height={72} />
             </div>
 
             <div className="shop-cart-content">
@@ -84,7 +65,7 @@ export default function CartPanel({
                 <button
                   className="shop-button"
                   aria-label={`Уменьшить количество: ${item.products.title}`}
-                  disabled={isUpdating || item.quantity <= 1}
+                  disabled={item.quantity <= 1}
                   onClick={() =>
                     onQuantityChange(item.product_id, item.quantity - 1)
                   }
@@ -97,7 +78,6 @@ export default function CartPanel({
                 <button
                   className="shop-button"
                   aria-label={`Увеличить количество: ${item.products.title}`}
-                  disabled={isUpdating}
                   onClick={() =>
                     onQuantityChange(item.product_id, item.quantity + 1)
                   }
@@ -108,10 +88,9 @@ export default function CartPanel({
 
               <button
                 className="shop-button shop-button--danger"
-                disabled={isRemoving}
                 onClick={() => onRemoveFromCart(item.product_id)}
               >
-                {isRemoving ? "Удаляем..." : "Удалить из корзины"}
+                Удалить из корзины
               </button>
 
               <p className="shop-muted shop-cart-unit-price">

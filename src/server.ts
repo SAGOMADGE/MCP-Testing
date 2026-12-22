@@ -162,9 +162,14 @@ export const app = new Skybridge({
       .registerTool(
         {
           name: "get-cart",
-          description: "Read the shared demo cart with product prices and quantities. Use to show the cart, calculate totals, or verify a requested write.",
+          description: "Read the shared demo cart with product prices and quantities. Opens only the cart React view in supported hosts. Use to show the cart, calculate totals, or verify a requested write; no catalog call is needed.",
           annotations: {
             readOnlyHint: true,
+          },
+          view: {
+            component: "cart",
+            description: "Shared demo cart with quantities, prices and total.",
+            csp: { resourceDomains: ["https://fakestoreapi.com"] },
           },
         },
         async () => {
@@ -294,12 +299,17 @@ export const app = new Skybridge({
       .registerTool(
         {
           name: "get-product-details",
-          description: "Read details for a catalog productId and up to three related products in the same category. Use before comparing or describing a specific product.",
+          description: "Read details for a known productId and up to three related products in the same category. Opens only the product details React view in supported hosts; no catalog call is needed when the ID is known.",
           inputSchema: {
             productId: z.number().int().positive(),
           },
           annotations: {
             readOnlyHint: true,
+          },
+          view: {
+            component: "product-details",
+            description: "Selected product image, price, description and related products.",
+            csp: { resourceDomains: ["https://fakestoreapi.com"] },
           },
         },
         async ({ productId }) => {

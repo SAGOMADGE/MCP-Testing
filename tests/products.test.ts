@@ -4,17 +4,17 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import Products from "../src/views/products.js";
 
-type Result = { isError?: boolean; structuredContent?: { saved: boolean } };
+type Result = { isError?: boolean; structuredContent?: { saved: boolean; productId?: number } };
 type Effects = {
   onSuccess: (result: Result) => void;
   onError: (error: Error) => void;
-  onSettled: () => void;
+  onSettled?: () => void;
 };
 const mock = vi.hoisted(() => ({
   requests: [] as { productId: number; effects: Effects }[],
   getCart: vi.fn(),
 }));
-vi.mock("skybridge/web", () => ({ useUser: () => ({ theme: "light" }) }));
+vi.mock("skybridge/web", () => ({ useMcpAppContext: () => null, useUser: () => ({ theme: "light" }) }));
 vi.mock("@/helpers.js", () => ({
   useToolInfo: () => ({ output: { products: [1, 2].map(id => ({
     id, title: `Product ${id}`, price: 10, category: "bags", image: "",
@@ -39,14 +39,23 @@ function complete(index: number, outcome: Result | Error) {
   const { effects } = mock.requests[index];
   act(() => {
     if (outcome instanceof Error) effects.onError(outcome);
+    else if (outcome.structuredContent) effects.onSuccess({
+      ...outcome,
+      // Match the actual server contract, including the acknowledged product ID.
+      structuredContent: { ...outcome.structuredContent, productId: mock.requests[index].productId },
+    });
     else effects.onSuccess(outcome);
-    effects.onSettled();
+    effects.onSettled?.();
   });
 }
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   mock.requests.length = 0;
   mock.getCart.mockClear();
+  mock.getCart.mockImplementation((effects: { onSuccess?: (result: unknown) => void; onSettled?: () => void }) => {
+    effects?.onSuccess?.({ structuredContent: { items: [] } });
+    effects?.onSettled?.();
+  });
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -76,13 +85,13 @@ it("locks only the selected product, blocks immediate duplicates and settles con
   expect(mock.requests.map(r => r.productId)).toEqual([1, 2, 1]);
 });
 
-it.each(["MCP error", "transport error"])("releases the failed product after %s while another request remains pending", kind => {
+it("releases a rejected product after an MCP error while another request remains pending", () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   act(() => { buttons()[0].click(); buttons()[1].click(); });
-  complete(0, kind === "MCP error" ? { isError: true } : new Error("offline"));
+  complete(0, { isError: true });
   expectBusy([false, true]);
   expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-    kind === "MCP error" ? "Не удалось добавить товар" : "Добавление не подтверждено",
+    "Не удалось добавить товар",
   );
   expect(mock.getCart).not.toHaveBeenCalled();
   act(() => buttons()[0].click());
@@ -92,4 +101,19 @@ it.each(["MCP error", "transport error"])("releases the failed product after %s 
   complete(2, { structuredContent: { saved: true } });
   expectBusy([false, false]);
   expect(mock.getCart).toHaveBeenCalledTimes(2);
+});
+
+it("verifies an uncertain catalog addition before enabling a second write for that product", () => {
+  act(() => { buttons()[0].click(); buttons()[1].click(); });
+  complete(0, new Error("offline"));
+  expect(buttons()[0].disabled).toBe(true);
+  expect(buttons()[0].textContent).toBe("Требуется проверка корзины");
+  expect(buttons()[1].textContent).toBe("Добавляем...");
+  act(() => buttons()[0].click());
+  complete(1, { structuredContent: { saved: true } });
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("Добавление не подтверждено");
+  act(() => container.querySelector<HTMLButtonElement>('[role="alert"] button')!.click());
+  expect(container.querySelector('[role="status"]')?.textContent).toContain("сейчас в корзине 0 шт.");
+  expect(mock.requests.map(r => r.productId)).toEqual([1, 2]);
+  expectBusy([false, false]);
 });

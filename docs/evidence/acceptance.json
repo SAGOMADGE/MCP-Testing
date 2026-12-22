@@ -1,4 +1,16 @@
 {
+  "localAcceptance": {
+    "dateMoscow": "2026-12-22",
+    "build": "PASS",
+    "typecheck": "PASS",
+    "vitest": { "files": 9, "passed": 72, "failed": 0, "skipped": 0 },
+    "buildCheck": { "views": 3, "clientFilesChecked": 11, "status": "PASS" },
+    "pluginCheck": "PASS",
+    "localHttp": { "readTools": 3, "htmlResources": 3, "uniqueManifestAssets": 8, "status": "PASS" },
+    "deployed": false,
+    "productionWritesExecuted": false
+  },
+  "historicalNote": "The remaining fields describe the November 2026 release.",
   "checkedDatesMoscow": [
     "2026-11-19",
     "2026-11-20",

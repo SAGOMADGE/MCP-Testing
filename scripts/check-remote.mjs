@@ -1,3 +1,4 @@
+import { verifyViewAssets } from "./verify-view-assets.mjs";
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
@@ -24,9 +25,21 @@ try {
   const expected = ["get-products", "get-product-details", "get-cart", "add-to-cart", "update-cart-item", "remove-from-cart"];
   for (const name of expected) assert(tools.some(t => t.name === name), `Missing tool: ${name}`);
   record("tools/list", { businessTools: expected, extraTools: tools.map(t => t.name).filter(n => !expected.includes(n)) });
-  const catalogTool = tools.find(t => t.name === "get-products");
-  const uri = catalogTool._meta?.ui?.resourceUri ?? catalogTool._meta?.["openai/outputTemplate"];
-  assert(uri?.startsWith("ui://"), "Missing catalog view resource");
+  const viewTools = ["get-products", "get-product-details", "get-cart"];
+  const viewUris = viewTools.map(name => {
+    const tool = tools.find(t => t.name === name);
+    const uri = tool._meta?.ui?.resourceUri ?? tool._meta?.["ui/resourceUri"];
+    assert(uri?.startsWith("ui://"), `Missing view resource for ${name}`);
+    return uri;
+  });
+  assert.equal(new Set(viewUris).size, 3, "Views must have distinct UI resources");
+  for (const name of expected.filter(name => !viewTools.includes(name))) {
+    const meta = tools.find(t => t.name === name)._meta;
+    assert(!meta?.ui?.resourceUri && !meta?.["ui/resourceUri"] && !meta?.["openai/outputTemplate"], `Write tool has a view: ${name}`);
+  }
+  const { resources } = await client.listResources();
+  for (const uri of viewUris) assert(resources.some(r => r.uri === uri), `Unlisted view: ${uri}`);
+  record("three unique UI resources; writes have no view", { viewTools, viewUris });
   const catalog = await readTool("get-products");
   assert(catalog.products.length > 0 && catalog.products.length <= 20);
   record("get-products", { count: catalog.products.length });
@@ -39,22 +52,15 @@ try {
   assert(Array.isArray(cart.items));
   // Do not store contents/identifiers of the shared cart in the report.
   record("get-cart", { itemCount: cart.items.length });
-  const resource = await client.readResource({ uri });
-  const htmlResource = resource.contents.find(c => typeof c.text === "string" && c.mimeType?.startsWith("text/html"));
-  assert(htmlResource, "Missing HTML view");
-  const html = htmlResource.text;
-  assert(html.includes("<script"));
-  const assets = [...html.matchAll(/(?:src|href)=["']([^"']+)["']/g)].map(m => m[1])
-    .filter(u => u.startsWith("http") && /\.(js|css)(?:\?|$)/.test(u));
-  assert(assets.length > 0, "No remotely served JS/CSS assets");
-  for (const asset of assets) {
-    assert.equal(new URL(asset).origin, new URL(endpoint).origin, "Unexpected asset origin");
-    const response = await fetch(asset, { signal: AbortSignal.timeout(20000) });
-    assert(response.ok, `Asset HTTP ${response.status}`);
-    const bytes = await response.arrayBuffer();
-    assert(bytes.byteLength > 0);
+  for (const [index, uri] of viewUris.entries()) {
+    const resource = await client.readResource({ uri });
+    const htmlResource = resource.contents.find(c => typeof c.text === "string" && c.mimeType?.startsWith("text/html"));
+    assert(htmlResource, "Missing HTML view");
+    assert(htmlResource._meta?.ui?.csp?.resourceDomains?.includes("https://fakestoreapi.com"), "Missing product image CSP origin");
+    const view = viewTools[index].slice("get-".length);
+    const assets = await verifyViewAssets(htmlResource.text, endpoint, view);
+    record("React resource and hosted assets", { uri, mimeType: htmlResource.mimeType, assetCount: assets.length, metadata: htmlResource._meta });
   }
-  record("React resource and hosted assets", { uri, mimeType: htmlResource.mimeType, assetCount: assets.length, metadata: htmlResource._meta });
   report.status = "PASS";
 } catch (error) {
   report.status = "FAIL";

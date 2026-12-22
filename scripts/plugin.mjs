@@ -103,7 +103,7 @@ const marketplaceFiles = {
   ...Object.fromEntries(Object.entries(packageFiles).map(([p, b]) => [`codex-marketplace/plugins/${p}`, b])),
 };
 for (const [path, bytes] of Object.entries(marketplaceFiles)) write(`artifacts/${path}`, bytes);
-const docs = ["README-NUGZAR.md", "INSTALL-CHATGPT.md", "INSTALL-CODEX.md", "VALIDATION.md", "ARCHITECTURE.md", "RELEASE.md", "evidence/acceptance.json"];
+const docs = ["README-NUGZAR.md", "LOCAL-ACCEPTANCE.md", "INSTALL-CHATGPT.md", "INSTALL-CODEX.md", "VALIDATION.md", "ARCHITECTURE.md", "RELEASE.md", "evidence/acceptance.json"];
 const handoff = { ...marketplaceFiles, [`shopping-cart-${version}.zip`]: pluginZip,
   [`shopping-assistant-${version}.zip`]: read(`artifacts/shopping-assistant-${version}.zip`) };
 for (const doc of docs) handoff[doc] = read(`docs/${doc}`);

@@ -3,6 +3,7 @@
 
   "compilerOptions": {
     "rootDir": ".",
+    "allowJs": true,
     "noEmit": true,
     "incremental": false
   },
